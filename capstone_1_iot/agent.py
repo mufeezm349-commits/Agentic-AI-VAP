@@ -36,15 +36,18 @@ def _llm_decide(goal: str, trace: list[dict], precedents: list[dict]) -> dict:
                 "content": (
                     "Output ONLY a single raw JSON object starting with '{' and ending with '}'. "
                     "Never write text outside JSON. "
-                    'Schema: {"thought": "...", "tool": "list_dir|read_telemetry|query_specs|write_report|FINAL_ANSWER", "args": {...}}. '
-                    "Tools: list_dir(directory), read_telemetry(filepath), query_specs(query_text), write_report(filepath, content), FINAL_ANSWER(). "
-                    "Use relative workspace paths (e.g. 'data', 'out/iot_report.md') and keep report under 150 words."
+                    'Schema: {"thought": "...", "tool": "list_dir|read_telemetry|query_specs|rank_maintenance_priority|compute_mosfet_power_loss|write_report|FINAL_ANSWER", "args": {...}}. '
+                    "Tools: list_dir(directory), read_telemetry(filepath), query_specs(query_text), "
+                    "rank_maintenance_priority(records), compute_mosfet_power_loss(id_a, rds_ohm, ta_c, r_theta_ja), "
+                    "write_report(filepath, content), FINAL_ANSWER(). "
+                    "Use relative workspace paths (e.g. 'data', 'out/iot_report.md'), call rank_maintenance_priority and compute_mosfet_power_loss before write_report, "
+                    "and list all faulty node_ids with explanations and maintenance actions."
                 ),
             },
             {"role": "user", "content": json.dumps({"goal": goal, "precedents": precedents, "trace": trace[-5:]})},
         ],
         "temperature": 0.1,
-        "max_tokens": 550,
+        "max_tokens": 900,
         "response_format": {"type": "json_object"},
     }
     if "qwen" in model.lower():
@@ -73,6 +76,62 @@ def _llm_decide(goal: str, trace: list[dict], precedents: list[dict]) -> dict:
     return json.loads(raw[start : end + 1] if start != -1 and end > start else raw)
 
 
+def _build_diagnostic_report(
+    records: list[dict],
+    quarantined: list[dict],
+    ranking_obs: dict,
+    loss_obs: dict,
+    top_node_id: str,
+) -> str:
+    """Format a structured industrial motor health and maintenance Markdown report."""
+    summary = ranking_obs.get("summary", {})
+    faulty_nodes = ranking_obs.get("faulty_nodes", [])
+    ranked = ranking_obs.get("ranked", [])
+
+    lines = [
+        "# IoT Fleet Fault Diagnosis & Maintenance Report",
+        "",
+        "## Fleet Overview",
+        f"- **Total Motors Monitored (Valid)**: {len(records)}",
+        f"- **Healthy Motors (NOMINAL)**: {summary.get('NOMINAL', 0)}",
+        f"- **Warning Alerts (WARNING)**: {summary.get('WARNING', 0)}",
+        f"- **Critical Alerts (CRITICAL)**: {summary.get('CRITICAL', 0)}",
+        f"- **Faulty Motors Detected**: {len(faulty_nodes)}",
+        f"- **Quarantined Corrupt Rows**: {len(quarantined)}",
+        f"- **Fault Nodes Detected**: {', '.join(faulty_nodes) if faulty_nodes else 'None'}",
+        "",
+        "## MOSFET Power Loss & Junction Temperature Estimate",
+        f"- **Evaluated Highest-Priority Motor**: `{top_node_id}`",
+        f"- **Estimated Ohmic Power Loss (P_loss)**: {loss_obs.get('power_loss_w', 'N/A')} W",
+        f"- **Estimated Junction Temperature (T_j)**: {loss_obs.get('tj_est_c', 'N/A')} °C ({loss_obs.get('thermal_status', 'N/A')})",
+        "",
+        "## Maintenance Priority & Fault Breakdown",
+        "",
+        "| Priority | Node ID | Bus (V) | Vds Peak (V) | Temp (°C) | Faults | Explanation & Recommended Action |",
+        "| --- | --- | ---: | ---: | ---: | --- | --- |",
+    ]
+    for item in ranked:
+        faults_str = ", ".join(item["faults"]) if item["faults"] else "none"
+        detail = f"{item['explanation']} **Action:** {item['recommendation']}"
+        lines.append(
+            f"| {item['priority']} | {item['node_id']} | {item['bus_v']:.1f} | {item['vds_peak_v']:.1f} | "
+            f"{item['temp_c']:.1f} | {faults_str} | {detail} |"
+        )
+
+    if quarantined:
+        lines.extend([
+            "",
+            "## Quarantined Telemetry Records",
+            "",
+            "| Index | Node ID | Quarantine Reason |",
+            "| ---: | --- | --- |",
+        ])
+        for q in quarantined:
+            lines.append(f"| {q.get('index', '?')} | {q.get('node_id', 'missing')} | {q.get('reason', 'unknown')} |")
+
+    return "\n".join(lines) + "\n"
+
+
 def _mock_decide(step: int, trace: list[dict], precedents: list[dict], telemetry_rel: str) -> dict:
     warm = any("fleet_telemetry" in p["lesson"] or "data/" in p["lesson"] for p in precedents)
     last_obs = trace[-1]["observation"] if trace else {}
@@ -89,21 +148,44 @@ def _mock_decide(step: int, trace: list[dict], precedents: list[dict], telemetry
             target = telemetry_rel if (telemetry_rel != "data/fleet_telemetry.json") else f"data/{entries[0]}" if entries else telemetry_rel
             return {"thought": f"Inspect discovered file {target}.", "tool": "read_telemetry", "args": {"filepath": target}}
 
-    # Query domain spec and write clean Markdown report
     telemetry_step = next((r["observation"] for r in reversed(trace) if r["tool"] == "read_telemetry" and r["observation"].get("ok")), {})
     records = telemetry_step.get("records", [])
     quarantined = telemetry_step.get("quarantined", [])
-    if step <= (2 if warm else 4) and not any(r["tool"] == "query_specs" for r in trace):
-        return {"thought": "Check IRF540N Vds & thermal limits from Chroma specs.", "tool": "query_specs", "args": {"query_text": "MOSFET max Vds and enclosure temperature"}}
 
-    faults = [r["node_id"] for r in records if r.get("vds_peak_v", 0) > 100 or r.get("temp_c", 0) > 85 or r.get("bus_v", 24) < 18]
-    report = (
-        "# IoT Fleet Fault Diagnosis Report\n\n"
-        f"- **Valid Nodes Analyzed**: {len(records)}\n"
-        f"- **Quarantined Corrupt Rows**: {len(quarantined)}\n"
-        f"- **Fault Nodes Detected**: {', '.join(faults) if faults else 'None'}\n"
-    )
-    return {"thought": "Generate final IoT diagnostic Markdown report.", "tool": "write_report", "args": {"filepath": "out/iot_report.md", "content": report}}
+    if not any(r["tool"] == "query_specs" for r in trace):
+        return {
+            "thought": "Check IRF540N Vds, TVS clamp, and thermal derating limits from Chroma specs.",
+            "tool": "query_specs",
+            "args": {"query_text": "MOSFET max Vds, enclosure temperature, and R_theta_JA thermal derating"},
+        }
+
+    ranking_step = next((r["observation"] for r in reversed(trace) if r["tool"] == "rank_maintenance_priority" and r["observation"].get("ok")), None)
+    if ranking_step is None:
+        return {
+            "thought": "Rank all valid motors into CRITICAL, WARNING, and NOMINAL maintenance priorities.",
+            "tool": "rank_maintenance_priority",
+            "args": {"records": records},
+        }
+
+    loss_step = next((r["observation"] for r in reversed(trace) if r["tool"] == "compute_mosfet_power_loss" and r["observation"].get("ok")), None)
+    ranked = ranking_step.get("ranked", [])
+    top_node = ranked[0] if ranked else {}
+    top_node_id = top_node.get("node_id", "N/A")
+    if loss_step is None:
+        id_a = top_node.get("id_a") if top_node.get("id_a") is not None else 10.0
+        ta_c = top_node.get("temp_c", 25.0)
+        return {
+            "thought": f"Compute MOSFET ohmic power loss and junction temperature for highest-priority node {top_node_id}.",
+            "tool": "compute_mosfet_power_loss",
+            "args": {"id_a": id_a, "rds_ohm": 0.044, "ta_c": ta_c, "r_theta_ja": 12.5},
+        }
+
+    report = _build_diagnostic_report(records, quarantined, ranking_step, loss_step, top_node_id)
+    return {
+        "thought": "Generate final IoT diagnostic Markdown report with ranked faults and recommendations.",
+        "tool": "write_report",
+        "args": {"filepath": "out/iot_report.md", "content": report},
+    }
 
 
 def run_agent(
@@ -124,13 +206,15 @@ def run_agent(
     for step in range(1, max_steps + 1):
         t0 = time.perf_counter()
         decision = _mock_decide(step, trace, precedents, telemetry_rel) if mock_llm else _llm_decide(goal, trace, precedents)
-        tool = decision["tool"]
+        tool = decision.get("tool", "UNKNOWN")
         args = decision.get("args", {})
         if tool == "FINAL_ANSWER":
             break
         fn = TOOL_REGISTRY.get(tool)
         if fn is None:
-            obs = {"ok": False, "error": "UnknownTool"}
+            obs = {"ok": False, "error": "UnknownTool", "detail": f"Unregistered tool '{tool}'."}
+        elif not isinstance(args, dict):
+            obs = {"ok": False, "error": "InvalidArgs", "detail": "Tool args must be a JSON object."}
         else:
             try:
                 obs = fn(workdir, **args)

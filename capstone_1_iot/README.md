@@ -7,6 +7,7 @@ Checks edge JSON logs against IRF540N MOSFET and enclosure heat limits, moves `N
 uv run python capstone_1_iot/ingest.py
 uv run python capstone_1_iot/agent.py --mock-llm
 uv run python capstone_1_iot/agent.py
+uv run python capstone_1_iot/dashboard.py
 uv run pytest capstone_1_iot/test_tools.py -v
 ```
 

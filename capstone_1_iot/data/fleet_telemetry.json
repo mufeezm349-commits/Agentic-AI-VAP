@@ -1,6 +1,18 @@
 [
-  {"node_id": "NODE-01", "bus_v": 24.1, "vds_peak_v": 48.0, "temp_c": 46.2, "status": "ok"},
-  {"node_id": "NODE-02", "bus_v": 24.4, "vds_peak_v": 108.5, "temp_c": 94.8, "status": "critical_overvoltage"},
-  {"node_id": "NODE-03", "bus_v": 23.9, "vds_peak_v": 52.3, "temp_c": 49.0, "status": "ok"},
-  {"node_id": "NODE-04", "bus_v": 11.2, "vds_peak_v": 31.0, "temp_c": 79.5, "status": "brownout_warning"}
+  {"node_id": "NODE-01", "bus_v": 24.1, "vds_peak_v": 48.0, "temp_c": 46.2, "id_a": 4.5, "status": "ok", "notes": "Conveyor drive nominal"},
+  {"node_id": "NODE-02", "bus_v": 24.4, "vds_peak_v": 108.5, "temp_c": 94.8, "id_a": 14.2, "status": "critical_overvoltage", "notes": "Inductive ringing and severe thermal overload"},
+  {"node_id": "NODE-03", "bus_v": 23.9, "vds_peak_v": 52.3, "temp_c": 49.0, "id_a": 5.1, "status": "ok", "notes": "Packaging feeder nominal"},
+  {"node_id": "NODE-04", "bus_v": 11.2, "vds_peak_v": 31.0, "temp_c": 79.5, "id_a": 9.8, "status": "brownout_warning", "notes": "24V supply rail transient brownout"},
+  {"node_id": "NODE-05", "bus_v": 24.0, "vds_peak_v": 61.4, "temp_c": 54.1, "id_a": 6.0, "status": "ok", "notes": "Coolant pump motor steady state"},
+  {"node_id": "NODE-06", "bus_v": 16.4, "vds_peak_v": 42.8, "temp_c": 68.3, "id_a": 8.4, "status": "transient_brownout", "notes": "Transient brownout during compressor startup surge"},
+  {"node_id": "NODE-07", "bus_v": 24.3, "vds_peak_v": 118.2, "temp_c": 74.0, "id_a": 11.0, "status": "inductive_ringing", "notes": "Inductive ringing spike above 100V Vds limit on PWM turn-off"},
+  {"node_id": "NODE-08", "bus_v": 23.8, "vds_peak_v": 72.5, "temp_c": 98.6, "id_a": 15.5, "status": "thermal_runaway", "notes": "Thermal runaway past 85C enclosure limit due to blocked fan"},
+  {"node_id": "NODE-09", "bus_v": 24.2, "vds_peak_v": 58.0, "temp_c": 51.7, "id_a": 5.4, "status": "ok", "notes": "Robotic arm axis 1 nominal"},
+  {"node_id": "NODE-10", "bus_v": 15.1, "vds_peak_v": 104.9, "temp_c": 91.2, "id_a": 13.8, "status": "critical_multi_fault", "notes": "Simultaneous brownout, inductive ringing, and thermal runaway"},
+  {"node_id": "NODE-11", "bus_v": 24.5, "vds_peak_v": 64.2, "temp_c": 62.0, "id_a": 7.2, "status": "ok", "notes": "Spindle motor normal load"},
+  {"node_id": "NODE-12", "bus_v": 23.7, "vds_peak_v": 103.4, "temp_c": 82.1, "id_a": 10.6, "status": "inductive_ringing", "notes": "Snubber degradation causing Vds ringing above 100V"},
+  {"node_id": "NODE-13", "bus_v": 24.1, "vds_peak_v": 66.8, "temp_c": 88.9, "id_a": 12.9, "status": "thermal_runaway", "notes": "Continuous high-current thermal runaway exceeding 85C"},
+  {"node_id": "NODE-14", "bus_v": 24.0, "vds_peak_v": 49.5, "temp_c": 44.8, "id_a": 4.2, "status": "ok", "notes": "Exhaust blower nominal"},
+  {"node_id": "NODE-CORRUPT-1", "bus_v": "NaN", "vds_peak_v": 50.0, "temp_c": 45.0, "status": "sensor_glitch"},
+  {"bus_v": 24.0, "vds_peak_v": 55.0, "temp_c": 47.0, "status": "missing_id"}
 ]
