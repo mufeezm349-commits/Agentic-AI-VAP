@@ -11,21 +11,38 @@ DEFAULT_DB_DIR = Path(__file__).resolve().parent / "chroma_db"
 
 
 def chunk_text(text: str, chunk_size: int = 500, overlap: int = 50) -> list[str]:
-    """Split text into overlapping character chunks."""
-    clean = " ".join(text.split())
-    if not clean:
+    """Split text into overlapping word-boundary chunks, preserving technical tokens and numbers."""
+    words = text.split()
+    if not words:
         return []
-    if len(clean) <= chunk_size:
-        return [clean]
 
-    step = max(1, chunk_size - overlap)
     chunks: list[str] = []
-    for start in range(0, len(clean), step):
-        piece = clean[start : start + chunk_size].strip()
-        if piece:
-            chunks.append(piece)
-        if start + chunk_size >= len(clean):
+    start = 0
+    while start < len(words):
+        current: list[str] = []
+        length = 0
+        idx = start
+        while idx < len(words):
+            word = words[idx]
+            added = len(word) + (1 if current else 0)
+            if current and length + added > chunk_size:
+                break
+            current.append(word)
+            length += added
+            idx += 1
+
+        chunks.append(" ".join(current))
+        if idx >= len(words):
             break
+
+        # Step back by ~overlap characters of trailing words for context continuity
+        overlap_chars = 0
+        next_start = idx
+        while next_start > start + 1 and overlap_chars < overlap:
+            next_start -= 1
+            overlap_chars += len(words[next_start]) + 1
+        start = next_start
+
     return chunks
 
 
@@ -36,7 +53,7 @@ def ingest_directory(
     chunk_size: int = 500,
     overlap: int = 50,
 ) -> int:
-    """Save .md and .txt files into ChromaDB with idempotent upsert."""
+    """Save .md and .txt files into ChromaDB with idempotent upsert and stale-chunk cleanup."""
     if not kb_dir.is_dir():
         raise FileNotFoundError(f"Knowledge base directory not found: {kb_dir}")
 
@@ -55,6 +72,11 @@ def ingest_directory(
             docs.append(chunk)
             ids.append(f"{path.name}::chunk_{idx}")
             metas.append({"source": path.name, "chunk_index": idx})
+
+    existing_ids = set(collection.get(include=[])["ids"])
+    stale_ids = sorted(existing_ids - set(ids))
+    if stale_ids:
+        collection.delete(ids=stale_ids)
 
     if docs:
         collection.upsert(documents=docs, ids=ids, metadatas=metas)
